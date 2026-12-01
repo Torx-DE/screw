@@ -1,0 +1,15 @@
+[package]
+name = "screw"
+description = "Screw: the Torx terminal emulator (a torx screwdriver for the shell). PTY shell host with a pragmatic VT100/xterm core: grid cells, 16-color SGR, alternate screen, cursor control."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "screw"
+path = "src/main.rs"
+
+[dependencies]
+torx-client.workspace = true
+cosmic-text.workspace = true
+libc.workspace = true
