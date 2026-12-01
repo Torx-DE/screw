@@ -1,0 +1,22 @@
+pkgbase = screw-git
+	pkgdesc = Screw: the Torx terminal emulator
+	pkgver = 0.1.0.r0.g0000000
+	pkgrel = 1
+	url = https://github.com/Torx-DE/screw
+	arch = x86_64
+	arch = aarch64
+	license = GPL3
+	depends = libxkbcommon
+	depends = wayland
+	depends = ttf-dejavu
+	makedepends = git
+	makedepends = cargo
+	makedepends = pkgconf
+	provides = screw
+	conflicts = screw
+	source = screw::git+https://github.com/Torx-DE/screw.git
+	source = torx-libs::git+https://github.com/Torx-DE/torx-libs.git
+	sha256sums = SKIP
+	sha256sums = SKIP
+
+pkgname = screw-git
