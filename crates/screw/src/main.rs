@@ -119,7 +119,7 @@ fn main() {
         for ev in events {
             if let Event::Key(k) = &ev {
                 if std::env::var("SCREW_DEBUG").is_ok() {
-                    eprintln!("screw key: code={} ch={:?} special={:?} pressed={}", k.code, k.ch, k.special, k.pressed);
+                    eprintln!("screw key: code={} ch={:?} special={:?} pressed={} ctrl={} shift={}", k.code, k.ch, k.special, k.pressed, k.ctrl, k.shift);
                 }
             }
             match ev {
@@ -157,7 +157,11 @@ fn main() {
                     if key.ctrl && key.shift {
                         match key.ch {
                             Some('C') | Some('c') => {
-                                if let Some(text) = selection_text(&grid, sel) {
+                                let text = selection_text(&grid, sel);
+                                if std::env::var("SCREW_DEBUG").is_ok() {
+                                    eprintln!("screw: copy, sel={sel:?}, text={text:?}");
+                                }
+                                if let Some(text) = text {
                                     client.set_clipboard(&text);
                                 }
                                 continue;
