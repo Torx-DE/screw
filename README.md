@@ -1,6 +1,6 @@
 # screw
 
-The Torx terminal emulator, named after the torx screwdriver. It runs
+The Torx terminal emulator, named after the a torx screw. It runs
 your shell on a PTY inside a Wayland window.
 
 Supported: UTF-8, 16/256 color and truecolor SGR, scroll regions, insert
