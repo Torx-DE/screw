@@ -23,5 +23,3 @@ Check out `torx-libs` next to this repo first.
 
     cargo build --release
     ./target/release/screw
-
-GPL-3.0 licensed, see LICENSE.
