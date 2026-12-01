@@ -1,6 +1,8 @@
 //! Screw: the Torx terminal emulator, a Wayland window hosting a shell
 //! on a PTY. The VT parser turns shell output into a cell grid, the
 //! renderer paints it, keyboard input goes straight back to the shell.
+//! Mouse-drag selection with Ctrl+Shift+C copy and Ctrl+Shift+V paste
+//! over the Wayland clipboard.
 
 mod grid;
 mod parser;
@@ -57,6 +59,10 @@ fn palette(idx: ColorIdx) -> (u8, u8, u8) {
 
 const CELL_W: u32 = 9;
 const CELL_H: u32 = 17;
+/// Space between the window edges and the text grid (insets the text
+/// from the chrome on all sides).
+const PAD_X: u32 = 10;
+const PAD_Y: u32 = 8;
 
 /// How many wheel notches of scroll per pixel-ish unit (wl_pointer axis
 /// sends ~10-15 per notch).
@@ -68,8 +74,8 @@ fn main() {
     let shell = std::env::var("SCREW_SHELL").unwrap_or_else(|_| "/bin/bash".into());
     let cols: u16 = 80;
     let rows: u16 = 24;
-    let width = (cols as u32) * CELL_W;
-    let height = (rows as u32) * CELL_H;
+    let width = (cols as u32) * CELL_W + 2 * PAD_X;
+    let height = (rows as u32) * CELL_H + 2 * PAD_Y;
 
     let pty = Pty::spawn(&shell, cols, rows).expect("screw: failed to spawn the shell");
     let mut client = Client::connect("Screw", "screw", width, height);
@@ -80,6 +86,9 @@ fn main() {
     let mut dirty = true;
     /// Lines scrolled back into history (0 = live view).
     let mut scroll_offset: usize = 0;
+    /// Mouse selection: anchor and end cell (live view only).
+    let mut sel: Option<((u16, u16), (u16, u16))> = None;
+    let mut dragging = false;
 
     let mut repeat = repeat::KeyRepeat::default();
     loop {
@@ -119,8 +128,8 @@ fn main() {
                 Event::Resize { width, height } => {
                     // Grid geometry follows the window; the shell learns
                     // via the pty size ioctl (its SIGWINCH fires there).
-                    let cols = ((width / CELL_W).max(4)) as u16;
-                    let rows = ((height / CELL_H).max(2)) as u16;
+                    let cols = ((width.saturating_sub(2 * PAD_X) / CELL_W).max(4)) as u16;
+                    let rows = ((height.saturating_sub(2 * PAD_Y) / CELL_H).max(2)) as u16;
                     grid.resize(rows, cols);
                     pty.resize(cols, rows);
                     frame = torx_client::Frame::new(width, height);
@@ -142,6 +151,24 @@ fn main() {
                         repeat.release(key.code);
                         continue;
                     }
+                    // Clipboard chords: Ctrl+Shift+C copies the selection,
+                    // Ctrl+Shift+V pastes the clipboard into the shell
+                    // (plain Ctrl+C/V keep reaching the shell as usual).
+                    if key.ctrl && key.shift {
+                        match key.ch {
+                            Some('C') | Some('c') => {
+                                if let Some(text) = selection_text(&grid, sel) {
+                                    client.set_clipboard(&text);
+                                }
+                                continue;
+                            }
+                            Some('V') | Some('v') => {
+                                client.request_clipboard();
+                                continue;
+                            }
+                            _ => {}
+                        }
+                    }
                     // Typing always returns to the live view.
                     if scroll_offset != 0 {
                         scroll_offset = 0;
@@ -153,7 +180,43 @@ fn main() {
                     }
                     repeat.press(key.code, bytes, std::time::Instant::now());
                 }
-                Event::Pointer { .. } => {}
+                Event::Pointer { x, y, pressed } => {
+                    let cell = cell_at(&grid, x, y);
+                    if pressed {
+                        // Start or extend the selection.
+                        if let Some(c) = cell {
+                            if dragging {
+                                if let Some((a, _)) = sel {
+                                    sel = Some((a, c));
+                                }
+                            } else {
+                                sel = Some((c, c));
+                                dragging = true;
+                            }
+                        }
+                        dirty = true;
+                    } else if dragging {
+                        // Finish the drag: keep the selection.
+                        if let Some(c) = cell {
+                            if let Some((a, _)) = sel {
+                                sel = Some((a, c));
+                            }
+                        }
+                        dragging = false;
+                        dirty = true;
+                    }
+                }
+                Event::Clipboard { text } => {
+                    // Bracketed paste when the app requested mode 2004.
+                    if parser.bracketed_paste {
+                        let mut bytes = b"\x1b[200~".to_vec();
+                        bytes.extend_from_slice(text.as_bytes());
+                        bytes.extend_from_slice(b"\x1b[201~");
+                        pty.write(&bytes);
+                    } else {
+                        pty.write(text.as_bytes());
+                    }
+                }
             }
         }
         // Held key: re-send on schedule (Wayland does not repeat for us).
@@ -165,7 +228,7 @@ fn main() {
             pty.write(&bytes);
         }
         if dirty {
-            render(&mut client.app, &mut frame, &grid, scroll_offset);
+            render(&mut client.app, &mut frame, &grid, scroll_offset, &sel);
             client.present(&frame);
             dirty = false;
         }
@@ -221,6 +284,7 @@ fn render(
     frame: &mut torx_client::Frame,
     grid: &Grid,
     offset: usize,
+    sel: &Option<((u16, u16), (u16, u16))>,
 ) {
     frame.fill(palette(DEFAULT_BG).tuple());
     let font = &mut client.font_system;
@@ -254,17 +318,72 @@ fn render(
         row_idx += 1;
     }
 
+    // Selection highlight on the live view.
+    if offset == 0 {
+        if let Some((a, b)) = sel {
+            let (c0, r0, c1, r1) = norm_rect(*a, *b);
+            let x = PAD_X as i32 + (c0 as u32 * CELL_W) as i32;
+            let y = PAD_Y as i32 + (r0 as u32 * CELL_H) as i32;
+            let w = ((c1 - c0 + 1) as u32) * CELL_W;
+            let h = ((r1 - r0 + 1) as u32) * CELL_H;
+            frame.rounded_rect(x, y, w, h, 0.0, (122, 162, 247, 80));
+        }
+    }
+
     // Cursor only on the live view.
     if offset == 0 && grid.cursor_visible {
         let (cx, cy) = grid.cursor();
-        let x = (cx as u32 * CELL_W) as i32;
-        let y = (cy as u32 * CELL_H) as i32;
+        let x = PAD_X as i32 + (cx as u32 * CELL_W) as i32;
+        let y = PAD_Y as i32 + (cy as u32 * CELL_H) as i32;
         frame.rect(x, y, CELL_W, CELL_H, (122, 162, 247, 90));
         if let Some(cell) = grid.at(cx, cy) {
             frame.text(cache, font, x as f32, y as f32 + 2.0, 13.0,
                 palette(DEFAULT_FG).tuple(), &cell.ch.to_string());
         }
     }
+}
+
+/// Map a pointer position to a grid cell (live view), or None when the
+/// pointer is outside the text area.
+fn cell_at(grid: &Grid, x: f64, y: f64) -> Option<(u16, u16)> {
+    let x = (x as u32).saturating_sub(PAD_X);
+    let y = (y as u32).saturating_sub(PAD_Y);
+    let col = (x / CELL_W) as u16;
+    let row = (y / CELL_H) as u16;
+    if col < grid.cols() && row < grid.rows() {
+        Some((col, row))
+    } else {
+        None
+    }
+}
+
+/// Normalize two corner cells into (c0, r0, c1, r1).
+fn norm_rect(a: (u16, u16), b: (u16, u16)) -> (u16, u16, u16, u16) {
+    let (c0, c1) = (a.0.min(b.0), a.0.max(b.0));
+    let (r0, r1) = (a.1.min(b.1), a.1.max(b.1));
+    (c0, r0, c1, r1)
+}
+
+/// Extract the selected text: rows joined with newlines, trailing blanks
+/// trimmed per row (standard terminal copy).
+fn selection_text(grid: &Grid, sel: Option<((u16, u16), (u16, u16))>) -> Option<String> {
+    let ((a, b)) = sel?;
+    let (c0, r0, c1, r1) = norm_rect(a, b);
+    let mut out = String::new();
+    for row in r0..=r1 {
+        let mut line = String::new();
+        for col in c0..=c1 {
+            if let Some(cell) = grid.at(col, row) {
+                line.push(cell.ch);
+            }
+        }
+        let trimmed = line.trim_end();
+        out.push_str(trimmed);
+        if row != r1 {
+            out.push('\n');
+        }
+    }
+    Some(out)
 }
 
 fn draw_cell(
@@ -277,8 +396,8 @@ fn draw_cell(
     is_cursor: bool,
 ) {
     let _ = is_cursor;
-    let x = (col * CELL_W) as i32;
-    let y = (row * CELL_H) as i32;
+    let x = PAD_X as i32 + (col * CELL_W) as i32;
+    let y = PAD_Y as i32 + (row * CELL_H) as i32;
     let reverse = cell.mods == Mods::REVERSE || cell.mods.0 == Mods::BOLD.0 | Mods::REVERSE.0;
     let bold = cell.mods.0 & Mods::BOLD.0 != 0;
     // Classic terminal look: bold on the base 16 brightens to the pair.

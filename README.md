@@ -8,7 +8,11 @@ and delete operations, cursor save/restore, the alternate screen (vim,
 less), scrollback with the mouse wheel and Shift+PageUp/PageDown, key
 repeat, resizing with the window, and DSR/DA replies.
 
-Not yet: clipboard copy and paste, selection, mouse reporting.
+Clipboard: drag with the mouse to select, Ctrl+Shift+C copies and
+Ctrl+Shift+V pastes over the Wayland clipboard (bracketed paste is
+honored when the shell asks for it).
+
+Not yet: mouse reporting, primary-selection (middle-click) paste.
 
 The parser, grid and pty live in separate modules so they can move into
 their own crate later.

@@ -34,6 +34,8 @@ pub const DEFAULT_FG: ColorIdx = 256;
 pub const DEFAULT_BG: ColorIdx = 257;
 
 pub struct Parser {
+    /// DECSET 2004 (bracketed paste): pastes get 200~/201~ wrappers.
+    pub bracketed_paste: bool,
     state: State,
     utf8_buf: Vec<u8>,
     utf8_need: usize,
@@ -59,6 +61,7 @@ impl Default for Parser {
 impl Parser {
     pub fn new() -> Parser {
         Parser {
+            bracketed_paste: false,
             state: State::Ground,
             utf8_buf: Vec::new(),
             utf8_need: 0,
@@ -246,7 +249,8 @@ impl Parser {
                     match *p {
                         25 => grid.cursor_visible = true,
                         1049 | 1047 | 47 => grid.alt_screen(true),
-                        2004 | 1000 | 1002 | 1003 | 1006 | 12 => {} // consume
+                        2004 => self.bracketed_paste = true,
+                        1000 | 1002 | 1003 | 1006 | 12 => {} // consume
                         _ => {}
                     }
                 }
@@ -256,7 +260,8 @@ impl Parser {
                     match *p {
                         25 => grid.cursor_visible = false,
                         1049 | 1047 | 47 => grid.alt_screen(false),
-                        2004 | 1000 | 1002 | 1003 | 1006 | 12 => {}
+                        2004 => self.bracketed_paste = false,
+                        1000 | 1002 | 1003 | 1006 | 12 => {}
                         _ => {}
                     }
                 }
