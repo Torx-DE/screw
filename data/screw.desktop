@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Screw Terminal
+Exec=screw
+TryExec=screw
+Terminal=false
+Icon=torx-terminal
+Comment=Torx terminal emulator
+Categories=System;
+Keywords=screw;

@@ -84,9 +84,9 @@ fn main() {
     let mut parser = parser::Parser::new();
     let mut frame = torx_client::Frame::new(width, height);
     let mut dirty = true;
-    /// Lines scrolled back into history (0 = live view).
+    // Lines scrolled back into history (0 = live view).
     let mut scroll_offset: usize = 0;
-    /// Mouse selection: anchor and end cell (live view only).
+    // Mouse selection: anchor and end cell (live view only).
     let mut sel: Option<((u16, u16), (u16, u16))> = None;
     let mut dragging = false;
 
@@ -367,7 +367,7 @@ fn norm_rect(a: (u16, u16), b: (u16, u16)) -> (u16, u16, u16, u16) {
 /// Extract the selected text: rows joined with newlines, trailing blanks
 /// trimmed per row (standard terminal copy).
 fn selection_text(grid: &Grid, sel: Option<((u16, u16), (u16, u16))>) -> Option<String> {
-    let ((a, b)) = sel?;
+    let (a, b) = sel?;
     let (c0, r0, c1, r1) = norm_rect(a, b);
     let mut out = String::new();
     for row in r0..=r1 {
