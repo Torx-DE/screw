@@ -1,6 +1,6 @@
 # screw
 
-The Torx terminal emulator, named after the a torx screw. It runs
+The Torx terminal emulator, named after the torx screwdriver. It runs
 your shell on a PTY inside a Wayland window.
 
 Supported: UTF-8, 16/256 color and truecolor SGR, scroll regions, insert
@@ -20,4 +20,4 @@ Check out `torx-libs` next to this repo first.
     cargo build --release
     ./target/release/screw
 
-MIT licensed, see LICENSE.
+GPL-3.0 licensed, see LICENSE.
